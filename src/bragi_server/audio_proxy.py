@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import RLock
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from bragi_server import storage
 
@@ -20,6 +20,8 @@ MAX_TOKENS = 1024
 MAX_URL_LENGTH = 16384
 UPSTREAM_TIMEOUT = 15
 CONNECT_TIMEOUT = 5
+MAX_REDIRECTS = 3
+REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 CHUNK_SIZE = 64 * 1024
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 _HOST = re.compile(
@@ -218,20 +220,33 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 
 def open_upstream(url: str, range_header: str | None):
-    hostname, target = validate_url(url)
-    addresses = public_addresses(hostname)
     headers = {"Accept-Encoding": "identity"}
     if range_header:
         headers["Range"] = range_header
-    for address in addresses:
-        connection = None
-        try:
-            connection = _PinnedHTTPSConnection(hostname, address)
-            connection.request("GET", target, headers=headers)
-            upstream = connection.getresponse()
-        except (OSError, http.client.HTTPException, ValueError):
-            if connection is not None:
-                connection.close()
+    for _ in range(MAX_REDIRECTS + 1):
+        hostname, target = validate_url(url)
+        addresses = public_addresses(hostname)
+        connection = upstream = None
+        for address in addresses:
+            connection = None
+            try:
+                connection = _PinnedHTTPSConnection(hostname, address)
+                connection.request("GET", target, headers=headers)
+                upstream = connection.getresponse()
+            except (OSError, http.client.HTTPException, ValueError):
+                if connection is not None:
+                    connection.close()
+                continue
+            break
+        else:
+            raise AudioProxyError("Could not connect to the audio host.") from None
+        if upstream.status in REDIRECT_STATUSES:
+            location = upstream.getheader("Location")
+            upstream.close()
+            connection.close()
+            if not location:
+                raise AudioProxyError("The audio host redirected without a destination.")
+            url = urljoin(url, location)
             continue
         return connection, upstream
-    raise AudioProxyError("Could not connect to the audio host.") from None
+    raise AudioProxyError("The audio host redirected too many times.")

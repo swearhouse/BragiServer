@@ -303,8 +303,20 @@ def test_cors_preflight_and_stream_respect_allowed_origins(app, upstream):
     response.close()
 
 
-@pytest.mark.parametrize("status", [302, 403, 500])
-def test_upstream_redirects_and_errors_are_not_followed(app, upstream, status):
+def test_upstream_redirect_to_untrusted_destination_is_rejected(app, upstream):
+    client = app.test_client()
+    url = issue(client)
+    source = FakeUpstream(302, headers={"Location": "https://evil.example/"})
+    upstream[1].append(source)
+    response = client.get(url)
+    assert response.status_code == 502
+    assert "Location" not in response.headers
+    assert source.closed and upstream[0][0].closed
+    assert len(upstream[0]) == 1
+
+
+@pytest.mark.parametrize("status", [403, 500])
+def test_upstream_errors_are_not_followed(app, upstream, status):
     client = app.test_client()
     url = issue(client)
     source = FakeUpstream(status, headers={"Location": "https://evil.example/"})
@@ -324,6 +336,44 @@ def test_upstream_redirects_and_errors_are_not_followed(app, upstream, status):
     assert len(events) == 1
     assert events[0]["category"] == "exception"
     assert URL not in json.dumps(events[0])
+
+
+def test_upstream_redirect_to_googlevideo_is_followed(app, upstream, monkeypatch):
+    monkeypatch.setattr(audio_proxy.socket, "getaddrinfo", lambda *args, **kwargs: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))
+    ])
+    client = app.test_client()
+    url = issue(client)
+    upstream[1].extend([
+        FakeUpstream(302, headers={"Location": "https://r2.googlevideo.com/other?x=1"}),
+        FakeUpstream(206, chunks=[b"abc"], headers={"Content-Type": "audio/mp4"}),
+    ])
+    response = client.get(url, headers={"Range": "bytes=0-2"})
+    assert response.status_code == 206
+    assert response.data == b"abc"
+    first, second = upstream[0]
+    assert first.closed
+    assert second.hostname == "r2.googlevideo.com"
+    assert second.target == "/other?x=1"
+    assert second.headers.get("Range") == "bytes=0-2"
+
+
+def test_upstream_redirect_loop_is_bounded(app, upstream):
+    client = app.test_client()
+    url = issue(client)
+    upstream[1].extend(
+        FakeUpstream(302, headers={"Location": URL}) for _ in range(audio_proxy.MAX_REDIRECTS + 1)
+    )
+    assert client.get(url).status_code == 502
+    assert len(upstream[0]) == audio_proxy.MAX_REDIRECTS + 1
+
+
+def test_upstream_redirect_without_location_fails(app, upstream):
+    client = app.test_client()
+    url = issue(client)
+    upstream[1].append(FakeUpstream(302))
+    assert client.get(url).status_code == 502
+    assert upstream[0][0].closed
 
 
 def test_stream_lifecycle_is_logged(app, upstream, caplog):

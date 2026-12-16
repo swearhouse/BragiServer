@@ -355,16 +355,17 @@ The token can be reused for requests and seeks for up to six hours, but
 tokens are in memory and are invalidated by server restart or **any** change
 to `users.json`. The original signed source may expire earlier. Re-resolve
 and request a new token when needed. The proxy accepts only public HTTPS
-Googlevideo destinations, pins the checked DNS address, and does not follow
-redirects. It forwards `Range` and streams upstream 200, 206, or 416 responses,
-including available media and range headers. A stream can still fail after
-headers have been sent.
+Googlevideo destinations, pins the checked DNS address, and follows redirects
+only to other validated Googlevideo HTTPS destinations. It forwards `Range`
+and streams upstream 200, 206, or 416 responses, including available media
+and range headers. A stream can still fail after headers have been sent.
 
 Invalid proxy input returns 400; an invalid, expired, or revoked stream token
-returns 401; source lookup, connection, redirect, or other upstream failures
-return 502; and exhausted token capacity returns 503. These errors are JSON
-when the failure occurs before streaming starts. CORS and `no-store` apply
-to proxy responses too. This proxy is intended for browser playback.
+returns 401; source lookup, connection, untrusted-destination, redirect-loop,
+or other upstream failures return 502; and exhausted token capacity returns
+503. These errors are JSON when the failure occurs before streaming starts.
+CORS and `no-store` apply to proxy responses too. This proxy is intended for
+browser playback.
 
 ### On-demand Cast playback
 
