@@ -19,6 +19,7 @@ CAST_TOKEN_LIFETIME = 7 * 24 * 60 * 60
 MAX_TOKENS = 1024
 MAX_URL_LENGTH = 16384
 UPSTREAM_TIMEOUT = 15
+CONNECT_TIMEOUT = 5
 CHUNK_SIZE = 64 * 1024
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 _HOST = re.compile(
@@ -206,8 +207,9 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         family, socktype, proto, sockaddr = self._address
         sock = socket.socket(family, socktype, proto)
         try:
-            sock.settimeout(self.timeout)
+            sock.settimeout(CONNECT_TIMEOUT)
             sock.connect(sockaddr)
+            sock.settimeout(self.timeout)
             self.sock = self._tls_context.wrap_socket(sock, server_hostname=self.host)
             sock = None
         finally:

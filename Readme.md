@@ -81,6 +81,17 @@ directory. If you want to use those files, copy them to
 account passwords before making the service accessible. Ensure the directory
 is writable by the container's `bragi` user.
 
+If a reverse proxy (nginx/openresty, Caddy, ...) sits in front of the server,
+do not let it buffer or time out the audio streams, or long songs fail with
+502/504 while the server log stays quiet. For nginx/openresty, in the location
+that forwards `/api/v1/audio-stream` and `/api/v1/cast-stream`:
+
+```nginx
+proxy_buffering off;
+proxy_read_timeout 1h;
+proxy_send_timeout 1h;
+```
+
 ## Management UI and data files
 
 Open the server address in a browser and sign in using `users.json` from its

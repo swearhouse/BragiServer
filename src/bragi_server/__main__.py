@@ -1,3 +1,4 @@
+import logging
 import os
 
 from waitress import serve
@@ -20,7 +21,11 @@ def _read_threads() -> int:
 
 
 def main() -> None:
-    serve(create_app(), host="0.0.0.0", port=8000, threads=_read_threads())
+    threads = _read_threads()
+    logging.getLogger("waitress").info(
+        "Starting Waitress on port 8000 with %d worker threads.", threads
+    )
+    serve(create_app(), host="0.0.0.0", port=8000, threads=threads)
 
 
 if __name__ == "__main__":

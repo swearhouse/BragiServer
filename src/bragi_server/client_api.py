@@ -525,6 +525,7 @@ def create_cast_queue():
 
 @client_api.get("/cast-stream/<int:index>")
 def cast_stream(index: int):
+    current_app.logger.info("Cast stream request received for index %d.", index)
     tokens = request.args.getlist("token")
     if len(tokens) != 1:
         return jsonify(error="Invalid or expired Cast queue."), 401
@@ -608,6 +609,7 @@ def create_audio_proxy():
 
 @client_api.get("/audio-stream")
 def audio_stream():
+    current_app.logger.info("Audio stream request received.")
     tokens = request.args.getlist("token")
     if len(tokens) != 1:
         return jsonify(error="Invalid or expired audio token."), 401
@@ -629,8 +631,9 @@ def audio_stream():
             store.discard(token)
             return jsonify(error="Invalid or expired audio token."), 401
 
+    range_header = request.headers.get("Range")
     try:
-        connection, upstream = open_upstream(entry.url, request.headers.get("Range"))
+        connection, upstream = open_upstream(entry.url, range_header)
     except InvalidAudioURL:
         current_app.logger.warning("Audio proxy rejected the upstream destination.")
         return jsonify(error="Could not access the audio source."), 502
@@ -645,27 +648,41 @@ def audio_stream():
         upstream.close()
         connection.close()
         current_app.logger.warning("Audio proxy received upstream HTTP %d.", upstream.status)
+        current_app.extensions["bragi_event_log"].record(
+            "exception",
+            "Audio proxy received an upstream error.",
+            context={"upstream_status": upstream.status},
+            exception=AudioProxyError("Audio proxy received an upstream error."),
+        )
         return jsonify(error="Could not access the audio source."), 502
 
     app = current_app._get_current_object()
+    app.logger.info(
+        "Audio stream opened: upstream HTTP %d, range %s.",
+        upstream.status,
+        "requested" if range_header else "none",
+    )
 
     def stream():
+        sent = 0
         try:
             while True:
                 chunk = upstream.read(CHUNK_SIZE)
                 if not chunk:
                     break
+                sent += len(chunk)
                 yield chunk
         except (OSError, http.client.HTTPException):
             try:
                 raise AudioProxyError("Audio proxy stream interrupted.") from None
             except AudioProxyError as error:
-                app.logger.warning("Audio proxy stream interrupted.")
+                app.logger.warning("Audio proxy stream interrupted after %d bytes.", sent)
                 app.extensions["bragi_event_log"].record(
                     "exception", "Audio proxy stream interrupted.", exception=error
                 )
                 raise
         finally:
+            app.logger.info("Audio stream closed after %d bytes.", sent)
             upstream.close()
             connection.close()
 

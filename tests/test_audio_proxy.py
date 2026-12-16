@@ -219,6 +219,8 @@ def test_pinned_tls_uses_validated_address_and_original_hostname(monkeypatch):
     connection = audio_proxy._PinnedHTTPSConnection("r1.googlevideo.com", address)
     connection.connect()
     sock.connect.assert_called_once_with(("8.8.8.8", 443))
+    assert sock.settimeout.call_args_list[0].args == (audio_proxy.CONNECT_TIMEOUT,)
+    assert sock.settimeout.call_args_list[-1].args == (audio_proxy.UPSTREAM_TIMEOUT,)
     context.wrap_socket.assert_called_once_with(sock, server_hostname="r1.googlevideo.com")
     assert connection.sock is wrapped
     connection.close()
@@ -312,6 +314,29 @@ def test_upstream_redirects_and_errors_are_not_followed(app, upstream, status):
     assert "Location" not in response.headers
     assert source.closed and upstream[0][0].closed
     assert len(upstream[0]) == 1
+    data = json.loads(
+        (app.config["DATA_DIRECTORY"] / "bragi_log.json").read_text(encoding="utf-8")
+    )
+    events = [
+        event for event in data["events"]
+        if event.get("context") == {"upstream_status": status}
+    ]
+    assert len(events) == 1
+    assert events[0]["category"] == "exception"
+    assert URL not in json.dumps(events[0])
+
+
+def test_stream_lifecycle_is_logged(app, upstream, caplog):
+    import logging
+
+    client = app.test_client()
+    url = issue(client)
+    upstream[1].append(FakeUpstream())
+    with caplog.at_level(logging.INFO, logger="bragi_server"):
+        response = client.get(url)
+    assert response.data == b"abcdef"
+    assert "Audio stream opened: upstream HTTP 200, range none." in caplog.text
+    assert "Audio stream closed after 6 bytes." in caplog.text
 
 
 def test_upstream_failures_are_sanitized_and_streams_closed(app, upstream, caplog):
