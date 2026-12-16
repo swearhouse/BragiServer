@@ -46,10 +46,15 @@ configuration (or CasaOS's corresponding environment settings):
 | `BRAGI_COOKIE_SECURE` | `false` | Require HTTPS for the management session cookie; set to `true` behind HTTPS |
 | `BRAGI_LOG_LEVEL` | `INFO` | BragiServer and Flask application logs |
 | `WAITRESS_LOG_LEVEL` | `INFO` | Waitress server logs, independently of the app log level |
+| `WAITRESS_THREADS` | `32` | Waitress worker threads; each active audio stream holds one for the whole song |
 
 Both log-level variables accept `DEBUG`, `INFO`, `WARNING`, `ERROR`, or
 `CRITICAL`. An unsupported value stops application startup with an error.
-`BRAGI_COOKIE_SECURE` accepts `true` or `false`.
+`BRAGI_COOKIE_SECURE` accepts `true` or `false`. `WAITRESS_THREADS` accepts a
+positive integer; keep it comfortably above the number of simultaneous audio
+streams, because a stream occupies its thread until it ends. Waitress's default
+of 4 is too low for streaming: once the pool is exhausted, requests queue and a
+reverse proxy in front reports 502 Bad Gateway.
 
 Run the tests with:
 

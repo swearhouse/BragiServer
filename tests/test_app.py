@@ -456,6 +456,27 @@ def test_invalid_log_level_fails_app_startup(monkeypatch, variable_name):
         create_app()
 
 
+def test_waitress_thread_setting_defaults_and_reads_environment(monkeypatch):
+    from bragi_server.__main__ import DEFAULT_WAITRESS_THREADS, _read_threads
+
+    monkeypatch.delenv("WAITRESS_THREADS", raising=False)
+    assert _read_threads() == DEFAULT_WAITRESS_THREADS
+    assert DEFAULT_WAITRESS_THREADS > 4
+
+    monkeypatch.setenv("WAITRESS_THREADS", " 8 ")
+    assert _read_threads() == 8
+
+
+@pytest.mark.parametrize("value", ["", "0", "-2", "many", "1.5"])
+def test_invalid_waitress_thread_setting_fails_startup(monkeypatch, value):
+    from bragi_server.__main__ import _read_threads
+
+    monkeypatch.setenv("WAITRESS_THREADS", value)
+
+    with pytest.raises(ValueError, match="WAITRESS_THREADS"):
+        _read_threads()
+
+
 def test_event_log_migrates_empty_object_and_records_categorized_event(tmp_path):
     log_path = tmp_path / "bragi_log.json"
     log_path.write_text("{}\n", encoding="utf-8")
